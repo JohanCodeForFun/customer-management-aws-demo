@@ -1,455 +1,190 @@
 # 🚀 Build and Deploy Guide - Customer Management Application
 
-This guide provides step-by-step instructions for building and deploying the enhanced Spring Boot application with automatic table creation to AWS Elastic Beanstalk.
+This guide shows the shortest reliable way to rebuild and package the Spring Boot application for AWS Elastic Beanstalk.
 
-> **⚠️ CRITICAL WARNING:**
+> **Preferred workflow:** let the checked-in scripts build and package the app for you.
 >
-> **The deployment WILL FAIL if `Procfile` and `.ebextensions/` are missing!**
+> That avoids the most common Elastic Beanstalk mistakes:
 >
-> Without these files:
->
-> - ❌ Application runs in development mode (wrong database)
-> - ❌ Wrong port configuration
-> - ❌ Missing environment variables
-> - ❌ Connection refused errors
->
-> **Always verify these files exist in the deploy/ folder BEFORE creating deploy.zip**
+> - missing `Procfile`
+> - missing `.ebextensions/`
+> - zipping the wrong folder level
+> - uploading an old JAR by accident
 
-## 📋 **Prerequisites**
+## ✅ Fast rebuild flow
 
-- ✅ Java 17+ installed
-- ✅ Maven installed
-- ✅ AWS Account with Elastic Beanstalk environment configured
-- ✅ RDS PostgreSQL database running
-- ✅ Environment variables set in Elastic Beanstalk Console
-
-## 🔧 **Build Process**
-
-### **Step 1: Navigate to Server Directory**
+From the `server/` directory, use one of these:
 
 ```bash
-cd /path/to/project/gs-relational-data-access/server
+./build-and-deploy.sh
 ```
 
-### **Step 2: Clean and Build Application**
+Builds the JAR and creates the Elastic Beanstalk package at:
 
 ```bash
-mvn clean package -DskipTests
+deploy/deploy.zip
 ```
 
-**Expected Output:**
-
-- ✅ Compilation successful
-- ✅ JAR file created: `target/relational-data-access-complete-0.0.1-SNAPSHOT.jar`
-- ✅ Build time: ~2-3 seconds
-
-## 📦 **Deployment Package Creation**
-
-### **Step 3: Create Deploy Folder and Configuration Files**
-
-**Create the deployment folder structure and required configuration files:**
-
-````bash
-# Create deploy directory
-mkdir -p deploy
-
-# Create Procfile
-echo "web: java -Dspring.profiles.active=production -Dserver.port=\$PORT -jar relational-data-access-complete-0.0.1-SNAPSHOT.jar" > deploy/Procfile
-
-# Create .ebextensions directory and configuration
-mkdir -p deploy/.ebextensions
-cat > deploy/.ebextensions/app-config.config << 'EOF'
-option_settings:
-  aws:elasticbeanstalk:application:environment:
-    # Spring Boot Configuration
-    SPRING_PROFILES_ACTIVE: production
-
-    # Port Configuration for Elastic Beanstalk
-    PORT: 5000
-
-    # AWS RDS Database configuration (set these in EB Console)
-    # RDS_HOSTNAME: your-rds-endpoint.amazonaws.com
-    # RDS_PORT: 5432
-    # RDS_DB_NAME: customerdb
-    # RDS_USERNAME: your-username
-    # RDS_PASSWORD: your-password
-
-    # Application Configuration
-    JPA_DDL_AUTO: validate
-    JPA_SHOW_SQL: false
-    LOG_LEVEL: INFO
-    SPRING_LOG_LEVEL: INFO
-
-    # CORS Configuration - AWS Amplify URL
-    CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:${FRONTEND_URL:*}}
-
-  aws:elasticbeanstalk:environment:process:default:
-    Port: '5000'
-    Protocol: HTTP
-    HealthCheckPath: /api/health
-    HealthCheckTimeout: 15
-    HealthyThresholdCount: 3
-    UnhealthyThresholdCount: 5
-EOF
-```### **Step 4: Copy Updated JAR to Deploy Folder**
+If you already built the JAR and only want to rebuild the ZIP:
 
 ```bash
-cp target/relational-data-access-complete-0.0.1-SNAPSHOT.jar deploy/
-````
+./build-and-deploy.sh --package-only
+```
 
-### **Step 5: Verify Complete Package**
+## 📦 What the script does
+
+The script automatically:
+
+1. builds `target/relational-data-access-complete-0.0.1-SNAPSHOT.jar`
+2. creates a clean staging directory
+3. copies these required deployment files into the ZIP root:
+   - `Procfile`
+   - `.ebextensions/app-config.config`
+   - `relational-data-access-complete-0.0.1-SNAPSHOT.jar`
+4. writes the final package to `server/deploy/deploy.zip`
+
+## 🔍 Quick verification before upload
+
+After the script finishes, verify the ZIP contents:
 
 ```bash
-ls -la deploy/
+unzip -l deploy/deploy.zip
 ```
 
-**Expected output:**
+You should see these entries at the ZIP root:
 
-```
-drwxr-xr-x   .ebextensions/
--rw-r--r--   Procfile
--rw-r--r--   relational-data-access-complete-0.0.1-SNAPSHOT.jar
+```text
+.ebextensions/
+.ebextensions/app-config.config
+Procfile
+relational-data-access-complete-0.0.1-SNAPSHOT.jar
 ```
 
-### **Step 6: Create Deployment ZIP**
+If you see `deploy/Procfile` or `server/deploy/...` inside the ZIP, the package is wrong.
+
+## 🌐 Deploy options
+
+### Option 1: Upload manually in Elastic Beanstalk
+
+1. Run:
 
 ```bash
-cd deploy && zip -r ../deploy.zip .
+./build-and-deploy.sh
 ```
 
-**Verify ZIP contents:**
+2. Upload this file in the EB console:
 
 ```bash
-unzip -l deploy.zip
+deploy/deploy.zip
 ```
 
-**Package Contents (MUST contain ALL):**
+### Option 2: Deploy with AWS CLI
 
-- ✅ `relational-data-access-complete-0.0.1-SNAPSHOT.jar` - Updated application with auto table creation
-- ✅ `Procfile` - **CRITICAL** - Startup configuration for Elastic Beanstalk with production profile
-- ✅ `.ebextensions/app-config.config` - **CRITICAL** - AWS configuration settings and environment variables
-
-## 🔍 **Quick Deployment Package Verification**
-
-Before deploying, run this quick check to ensure you have the correct package:
+If AWS CLI is configured, use:
 
 ```bash
-# Verify deploy.zip contains ALL required files
-unzip -l deploy.zip
+./deploy-aws-cli.sh
 ```
 
-**✅ CORRECT OUTPUT (deploy.zip should contain):**
+That script now reuses the same package created by `./build-and-deploy.sh`, so both paths deploy the same ZIP structure.
 
-```
-Archive:  deploy.zip
-  Length      Date    Time    Name
----------  ---------- -----   ----
- 22510080  11-02-2025 21:48   relational-data-access-complete-0.0.1-SNAPSHOT.jar
-        0  11-02-2025 21:59   .ebextensions/
-     2228  11-02-2025 21:59   .ebextensions/app-config.config
-      242  11-02-2025 21:59   Procfile
----------                     -------
- 22512550                     4 files
-```
+## 🔐 Required AWS setup
 
-**❌ BROKEN OUTPUT (missing configuration files):**
+Before deploying, make sure Elastic Beanstalk can read your database secret.
 
-```
-Archive:  deploy.zip
-  Length      Date    Time    Name
----------  ---------- -----   ----
- 22510080  11-02-2025 21:48   relational-data-access-complete-0.0.1-SNAPSHOT.jar
----------                     -------
- 22510080                     1 file
+### Secrets Manager
+
+Create a secret named `db-lab9` (or set `AWS_SECRET_NAME` to match) with JSON like:
+
+```json
+{
+  "username": "postgres",
+  "password": "<your-db-password>",
+  "engine": "postgres",
+  "host": "<your-rds-endpoint>",
+  "port": "5432",
+  "dbClusterIdentifier": "db-lab9"
+}
 ```
 
-**If you see the broken output above, DO NOT DEPLOY! Fix the package first using the steps in the troubleshooting section.**
+If your DB name is not `db-lab9`, add `dbname` explicitly.
 
-## 🌐 **AWS Deployment**
+### IAM permissions
 
-### **Step 7: Deploy to Elastic Beanstalk**
+The Elastic Beanstalk EC2 instance profile needs:
 
-1. **Open AWS Elastic Beanstalk Console**
+- `secretsmanager:GetSecretValue`
+- `kms:Decrypt` if the secret uses a customer-managed KMS key
 
-   - Navigate to your environment: `customer-management-api-env`
+## ⚙️ Elastic Beanstalk environment values
 
-2. **Upload and Deploy**
-
-   - Click **"Upload and Deploy"**
-   - Select file: `deploy.zip`
-   - Version label: `auto-table-creation-v1.0`
-   - Click **"Deploy"**
-
-3. **Wait for Deployment**
-   - ⏱️ Deployment time: 2-5 minutes
-   - ✅ Status should show: "Environment update completed successfully"
-
-### **Step 8: Verify Environment Variables**
-
-Go to **Configuration** → **Software** → **Environment Variables** and ensure these are set:
+In the EB console, verify at least these environment properties:
 
 ```bash
-RDS_HOSTNAME=database-1.cluster-cva0y8g26zp5.eu-north-1.rds.amazonaws.com
-RDS_PORT=5432
-RDS_DB_NAME=postgres
-RDS_USERNAME=postgres
-RDS_PASSWORD=[your-master-password]
+SPRING_PROFILES_ACTIVE=production
+PORT=5000
+AWS_SECRET_NAME=db-lab9
+AWS_REGION=eu-north-1
 CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,https://main.djuc4qsf6ddxg.amplifyapp.com
 ```
 
-**⚠️ Important:** Update `CORS_ALLOWED_ORIGINS` to include local development URLs for frontend testing.
-
-## 🧪 **Post-Deployment Testing**
-
-### **Step 9: Test Health Endpoint**
+## 🧪 Post-deploy smoke tests
 
 ```bash
 curl http://customer-management-api-env.eba-qt9mipk3.eu-north-1.elasticbeanstalk.com/api/health
-```
-
-**Expected Response:**
-
-```
-Customer Management API is running! Profile: production
-```
-
-### **Step 10: Test Automatic Table Creation**
-
-```bash
 curl http://customer-management-api-env.eba-qt9mipk3.eu-north-1.elasticbeanstalk.com/api/customers
 ```
 
-**Expected Response:**
+## 🚨 Troubleshooting
 
-```json
-[
-  { "id": 1, "firstName": "John", "lastName": "Woo" },
-  { "id": 2, "firstName": "Jeff", "lastName": "Dean" },
-  { "id": 3, "firstName": "Josh", "lastName": "Bloch" },
-  { "id": 4, "firstName": "Josh", "lastName": "Long" },
-  { "id": 5, "firstName": "Jane", "lastName": "Doe" },
-  { "id": 6, "firstName": "Alice", "lastName": "Smith" }
-]
-```
+### `eb-app.target` not found
 
-### **Step 11: Check Application Logs**
+This usually means Elastic Beanstalk did not recognize the uploaded bundle as a valid app package.
 
-In Elastic Beanstalk Console → **Logs** → **Request Logs** → **Full Logs**
-
-Look for these success indicators:
-
-```
-Production mode: Checking and initializing database if needed...
-Table created but empty. Adding sample data...
-Sample data added: 6 customers
-Application started successfully
-```
-
-## 📁 **File Structure After Deployment**
-
-```
-deploy/
-├── relational-data-access-complete-0.0.1-SNAPSHOT.jar  # Main application
-├── Procfile                                            # EB startup configuration (ESSENTIAL)
-└── .ebextensions/
-    └── app-config.config                              # AWS-specific settings (ESSENTIAL)
-```
-
-**Note:** The `application-production.properties` file is embedded in the JAR file, not needed as a separate file.
-
-## 🎯 **Key Features Deployed**
-
-### **✨ Automatic Database Setup**
-
-- ✅ Creates `customers` table if it doesn't exist
-- ✅ Adds sample data (6 customers) if table is empty
-- ✅ Safe for existing data (won't overwrite)
-- ✅ Comprehensive error handling and logging
-
-### **🔧 Production-Ready Configuration**
-
-- ✅ Environment variable-driven database connection
-- ✅ CORS configuration for frontend connectivity
-- ✅ Health checks and monitoring endpoints
-- ✅ Proper connection pooling and timeouts
-
-### **🌐 Multi-Environment Support**
-
-- ✅ Local development (recreates tables)
-- ✅ Production deployment (preserves existing data)
-- ✅ Frontend CORS support for multiple domains
-
-## 🚨 **Troubleshooting**
-
-### **❌ Application Runs in Development Mode (CRITICAL):**
-
-**Symptoms:**
-
-- Logs show "No active profile set, falling back to 1 default profile: 'default'"
-- Database connection errors: "Failed to obtain JDBC Connection"
-- Application tries to connect to localhost instead of RDS
-- 502 Bad Gateway errors from nginx
-- Connection refused errors to port 5000
-
-**Root Cause:** Missing `Procfile` or `.ebextensions/app-config.config` in deployment package
-
-**Fix:**
-
-1. Check what's in your deploy.zip:
-
-   ```bash
-   unzip -l deploy.zip
-   ```
-
-2. If missing files, recreate deploy folder with required files:
-
-   ```bash
-   # Remove corrupted deploy folder
-   rm -rf deploy/*
-
-   # Recreate Procfile
-   echo "web: java -Dspring.profiles.active=production -Dserver.port=\$PORT -jar relational-data-access-complete-0.0.1-SNAPSHOT.jar" > deploy/Procfile
-
-   # Recreate .ebextensions configuration
-   mkdir -p deploy/.ebextensions
-   cat > deploy/.ebextensions/app-config.config << 'EOF'
-   option_settings:
-   aws:elasticbeanstalk:application:environment:
-    SPRING_PROFILES_ACTIVE: production
-    PORT: 5000
-
-   ```
-
-aws:elasticbeanstalk:environment:process:default:
-Port: '5000'
-Protocol: HTTP
-HealthCheckPath: /api/health
-HealthCheckTimeout: 15
-HealthyThresholdCount: 3
-UnhealthyThresholdCount: 5
-EOF
-
-# Copy the JAR file
-
-cp target/relational-data-access-complete-0.0.1-SNAPSHOT.jar deploy/
-
-# Create deployment package
-
-cd deploy && zip -r ../deploy.zip .
-
-````
-
-3. Verify fixed package:
+Fix it by rebuilding the package with the script instead of manually creating the ZIP:
 
 ```bash
-unzip -l deploy.zip
-# Must show: Procfile, .ebextensions/, and .jar file
-````
-
-4. **Re-deploy immediately** - Upload the fixed deploy.zip to Elastic Beanstalk
-
-### **❌ 502 Bad Gateway with Connection Refused:**
-
-**Symptoms:**
-
-- nginx error: "connect() failed (111: Connection refused) while connecting to upstream"
-- Application logs show port 8080 instead of 5000
-- Web requests return 502 Bad Gateway
-
-**Root Cause:** Application running on wrong port due to missing production profile
-
-**Immediate Fix:**
-
-1. This is the SAME issue as above - deploy the corrected package
-2. After deployment, verify in logs:
-
-   ```
-   ✅ Should see: "Tomcat initialized with port 5000 (http)"
-   ❌ Currently shows: "Tomcat initialized with port 8080 (http)"
-   ```
-
-3. Verify production profile is active:
-   ```
-   ✅ Should see: "The following 1 profile is active: 'production'"
-   ❌ Currently shows: "No active profile set, falling back to 1 default profile: 'default'"
-   ```
-
-### **Deployment Fails:**
-
-1. Check EB Console logs for errors
-2. Verify JAR file is not corrupted
-3. Ensure environment variables are set correctly
-
-### **Database Connection Issues:**
-
-1. Verify RDS cluster is running
-2. Check security group allows connections
-3. Confirm environment variables match RDS settings
-
-### **Table Creation Fails:**
-
-1. Ensure database user has CREATE TABLE permissions
-2. Check if database exists (use `postgres` if `customerdb` doesn't exist)
-3. Review application logs for specific error messages
-
-### **CORS Errors from Frontend:**
-
-1. Verify `CORS_ALLOWED_ORIGINS` includes your frontend URL
-2. Restart EB environment after changing environment variables
-3. Check frontend `.env` files use correct API URLs
-
-## ✅ **Success Checklist**
-
-- [ ] Build completes without errors
-- [ ] Deployment package created successfully
-- [ ] EB deployment shows "Environment update completed successfully"
-- [ ] Health endpoint returns success message
-- [ ] Customers endpoint returns JSON array with 6 customers
-- [ ] Application logs show successful table creation
-- [ ] Frontend can connect without CORS errors
-
-## 🎉 **Next Steps**
-
-### **For Development:**
-
-- Update frontend environment variables
-- Test full-stack functionality locally
-- Deploy frontend to AWS Amplify
-
-### **For Production:**
-
-- Configure SSL certificate for HTTPS
-- Set up CloudWatch monitoring
-- Configure backup strategies for RDS
-
-### **For Students:**
-
-- This deployment is ready for educational use
-- No manual database setup required
-- Focus on learning AWS services and deployment concepts
-
-## 📝 **Deployment Log Template**
-
-```
-Deployment: deploy.zip
-Date: [Current Date]
-Version: auto-table-creation-v1.0
-Environment: customer-management-api-env
-Status: ✅ SUCCESS
-
-Features Deployed:
-- Automatic table creation
-- Sample data insertion
-- CORS configuration
-- Production database connection
-- Health monitoring
-
-Test Results:
-- Health Check: ✅ PASS
-- Database Connection: ✅ PASS
-- Table Creation: ✅ PASS
-- API Endpoints: ✅ PASS
-- Frontend Connectivity: ✅ PASS
+./build-and-deploy.sh
+unzip -l deploy/deploy.zip
 ```
 
-🚀 **Your enhanced Customer Management Application with automatic database setup is now successfully deployed and ready for use!**
+Then confirm the ZIP root contains:
+
+- `Procfile`
+- `.ebextensions/app-config.config`
+- `relational-data-access-complete-0.0.1-SNAPSHOT.jar`
+
+### App starts with the default profile
+
+If logs show the default profile instead of `production`, the deploy package is usually missing `Procfile` or `.ebextensions`.
+
+Rebuild with:
+
+```bash
+./build-and-deploy.sh
+```
+
+### Secrets Manager access denied
+
+If logs show `AccessDeniedException` for `GetSecretValue`, update the Elastic Beanstalk instance profile permissions.
+
+## ✅ Success checklist
+
+- [ ] `./build-and-deploy.sh` completes successfully
+- [ ] `deploy/deploy.zip` exists
+- [ ] `unzip -l deploy/deploy.zip` shows `Procfile`, `.ebextensions/`, and the JAR at ZIP root
+- [ ] Elastic Beanstalk deployment completes successfully
+- [ ] `/api/health` responds
+- [ ] `/api/customers` responds
+
+## Summary
+
+To simplify the rebuild process, use this as the default path:
+
+```bash
+cd server
+./build-and-deploy.sh
+unzip -l deploy/deploy.zip
+```
+
+That gives you one repeatable package, one ZIP location, and fewer Elastic Beanstalk surprises.
