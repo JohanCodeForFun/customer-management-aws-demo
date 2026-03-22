@@ -1,55 +1,61 @@
 #!/bin/bash
 
-# Build and Deploy Script for Elastic Beanstalk
-# Usage: ./build-and-deploy.sh
+# Build and package the Spring Boot app for Elastic Beanstalk
+# Usage:
+#   ./build-and-deploy.sh                # build + package
+#   ./build-and-deploy.sh --package-only # package using existing target JAR
 
-set -e  # Exit on any error
+set -euo pipefail
 
-echo "🏗️  Building Spring Boot Application..."
+JAR_NAME="relational-data-access-complete-0.0.1-SNAPSHOT.jar"
+TARGET_JAR="target/$JAR_NAME"
+DEPLOY_TEMPLATE_DIR="deploy"
+STAGING_DIR="$DEPLOY_TEMPLATE_DIR/staging"
+OUTPUT_ZIP="$DEPLOY_TEMPLATE_DIR/deploy.zip"
+PACKAGE_ONLY=false
 
-# Clean and build the application
-echo "Cleaning previous builds..."
-./mvnw clean
+if [[ "${1:-}" == "--package-only" ]]; then
+    PACKAGE_ONLY=true
+fi
 
-echo "Building JAR file..."
-./mvnw package -DskipTests
+if [[ "$PACKAGE_ONLY" == false ]]; then
+    echo "🏗️  Building Spring Boot application..."
+    ./mvnw clean package -DskipTests
+else
+    echo "📦 Packaging existing build artifacts..."
+fi
 
-# Check if build was successful
-if [ ! -f "target/relational-data-access-complete-0.0.1-SNAPSHOT.jar" ]; then
-    echo "❌ Build failed - JAR file not found!"
+if [[ ! -f "$TARGET_JAR" ]]; then
+    echo "❌ JAR file not found: $TARGET_JAR"
+    echo "   Run ./build-and-deploy.sh first, or build manually with ./mvnw clean package -DskipTests"
     exit 1
 fi
 
-echo "✅ Build successful!"
+if [[ ! -f "$DEPLOY_TEMPLATE_DIR/Procfile" ]]; then
+    echo "❌ Missing deploy template: $DEPLOY_TEMPLATE_DIR/Procfile"
+    exit 1
+fi
 
-# Prepare deployment directory
-echo "📦 Preparing deployment package..."
+if [[ ! -d "$DEPLOY_TEMPLATE_DIR/.ebextensions" ]]; then
+    echo "❌ Missing deploy template directory: $DEPLOY_TEMPLATE_DIR/.ebextensions"
+    exit 1
+fi
 
-# Clean deploy directory
-rm -rf deploy/temp
-mkdir -p deploy/temp
+echo "🧹 Preparing clean staging directory..."
+rm -rf "$STAGING_DIR" "$OUTPUT_ZIP"
+mkdir -p "$STAGING_DIR"
 
-# Copy JAR file to deploy directory
-cp target/relational-data-access-complete-0.0.1-SNAPSHOT.jar deploy/temp/
+echo "📋 Copying deployment files..."
+cp "$TARGET_JAR" "$STAGING_DIR/$JAR_NAME"
+cp "$DEPLOY_TEMPLATE_DIR/Procfile" "$STAGING_DIR/"
+cp -R "$DEPLOY_TEMPLATE_DIR/.ebextensions" "$STAGING_DIR/"
 
-# Copy Procfile and .ebextensions
-cp deploy/Procfile deploy/temp/
-cp -r deploy/.ebextensions deploy/temp/
+echo "🗜️  Creating deployment package..."
+(
+    cd "$STAGING_DIR"
+    zip -rq "../$(basename "$OUTPUT_ZIP")" .
+)
 
-# Create deployment zip
-echo "Creating deployment zip..."
-cd deploy/temp
-zip -r ../deploy-$(date +%Y%m%d-%H%M%S).zip .
-cd ../..
-
-# Clean up temp directory
-rm -rf deploy/temp
-
-echo "✅ Deployment package created: deploy/deploy-$(date +%Y%m%d-%H%M%S).zip"
-echo ""
-echo "📋 Next steps:"
-echo "1. Go to AWS Elastic Beanstalk Console"
-echo "2. Select your application environment"
-echo "3. Click 'Upload and Deploy'"
-echo "4. Upload the zip file: deploy/deploy-$(date +%Y%m%d-%H%M%S).zip"
-echo "5. Deploy!"
+echo "✅ Deployment package ready: $OUTPUT_ZIP"
+echo "🔍 Verify contents with: unzip -l $OUTPUT_ZIP"
+echo "⬆️  Upload this file to Elastic Beanstalk: $OUTPUT_ZIP"
