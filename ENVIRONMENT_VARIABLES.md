@@ -1,175 +1,115 @@
 # Environment Variables Reference Guide
 
-## 🌍 **Required Environment Variables for AWS Deployment**
+## 🌍 Required Environment Variables for AWS Deployment
 
-### **AWS RDS Database Configuration**
+Use this Elastic Beanstalk contract as the source of truth for production:
+
 ```bash
-# Required for RDS connection
-RDS_HOSTNAME=your-rds-endpoint.amazonaws.com
-RDS_PORT=5432
-RDS_DB_NAME=customerdb
-RDS_USERNAME=your-database-username
-RDS_PASSWORD=your-database-password
-```
-
-### **Application Configuration**
-```bash
-# Server settings
-SERVER_PORT=5000                    # Port for Elastic Beanstalk
-PORT=5000                          # Alternative port variable (EB uses this)
-
-# CORS settings
-CORS_ALLOWED_ORIGINS=https://main.d1234567890123.amplifyapp.com,https://your-custom-domain.com
-FRONTEND_URL=https://main.d1234567890123.amplifyapp.com
-
-# Spring configuration
 SPRING_PROFILES_ACTIVE=production
+PORT=5000
+
+AWS_SECRET_NAME=nordicsoft/prod/db-password
+AWS_REGION=eu-north-1
+AWS_SECRET_REQUIRED=true
+
+CORS_ALLOWED_ORIGINS=http://localhost:5173,https://your-frontend-domain
+
+JPA_DDL_AUTO=validate
+JPA_SHOW_SQL=false
+LOG_LEVEL=INFO
+SPRING_LOG_LEVEL=INFO
 ```
 
-### **Database & Application Behavior**
-```bash
-# JPA/Hibernate settings
-JPA_DDL_AUTO=validate              # validate | create | update | none
-JPA_SHOW_SQL=false                 # true | false
+## 🔐 Secrets Manager secret shape
 
-# Logging levels
-LOG_LEVEL=INFO                     # DEBUG | INFO | WARN | ERROR
-SPRING_LOG_LEVEL=INFO              # DEBUG | INFO | WARN | ERROR
+The secret referenced by `AWS_SECRET_NAME` should contain database credentials like this:
 
-# Health checks
-DB_HEALTH_CHECK=true               # true | false
-HEALTH_DETAILS=always              # always | when-authorized | never
-MANAGEMENT_ENDPOINTS=health,info   # Comma-separated list
+```json
+{
+  "username": "your-username",
+  "password": "your-password",
+  "dbname": "your-db-name",
+  "engine": "postgres",
+  "host": "<your-db-name>.cluster-<account-id>.<region>.rds.amazonaws.com",
+  "port": "5432"
+}
 ```
 
-## 🏠 **Local Development Environment Variables**
+## Optional RDS fallback variables
 
-### **Local PostgreSQL Configuration**
+These are optional during troubleshooting. Keep them aligned with the secret if you use them:
+
 ```bash
-# Local database settings
+RDS_HOSTNAME=rds-endpoint
+RDS_PORT=5432
+RDS_DB_NAME=your-db-name
+RDS_USERNAME=your-username
+RDS_PASSWORD=your-password
+```
+
+## 🏠 Local Development Environment Variables
+
+```bash
 DB_HOST=localhost
 DB_PORT=5432
-DB_NAME=customerdb
-DB_USERNAME=customeruser
-DB_PASSWORD=customerpass
+RDS_DB_NAME=your-db-name
+RDS_USERNAME=your-username
+RDS_PASSWORD=your-password
 
-# Local development settings
-SERVER_PORT=8080
+PORT=8080
 CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
 JPA_DDL_AUTO=create-drop
 JPA_SHOW_SQL=true
 LOG_LEVEL=DEBUG
+SPRING_LOG_LEVEL=INFO
+AWS_SECRET_REQUIRED=false
 ```
 
-## 🔧 **Setting Environment Variables**
+## 🔧 Setting Environment Variables
 
-### **AWS Elastic Beanstalk Console**
+### AWS Elastic Beanstalk Console
 1. Go to your EB environment
-2. Configuration → Software → Environment properties
-3. Add the variables listed above
+2. Configuration → Environment properties
+3. Add the production variables shown above
+4. Remove stale or conflicting keys such as `RDS_CREDENTIALS` or unrelated build tool variables
 
-### **AWS CLI**
+### AWS CLI
 ```bash
 aws elasticbeanstalk update-environment \
   --environment-name customer-management-api-env \
   --option-settings \
-  Namespace=aws:elasticbeanstalk:application:environment,OptionName=RDS_HOSTNAME,Value=your-rds-endpoint.amazonaws.com \
-  Namespace=aws:elasticbeanstalk:application:environment,OptionName=RDS_USERNAME,Value=your-username \
-  Namespace=aws:elasticbeanstalk:application:environment,OptionName=RDS_PASSWORD,Value=your-password \
-  Namespace=aws:elasticbeanstalk:application:environment,OptionName=CORS_ALLOWED_ORIGINS,Value=https://your-amplify-url.amplifyapp.com
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=SPRING_PROFILES_ACTIVE,Value=production \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=PORT,Value=5000 \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=AWS_SECRET_NAME,Value=nordicsoft/prod/db-password \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=AWS_REGION,Value=eu-north-1 \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=AWS_SECRET_REQUIRED,Value=true \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=CORS_ALLOWED_ORIGINS,Value=http://localhost:5173,https://your-frontend-domain \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=JPA_DDL_AUTO,Value=validate \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=JPA_SHOW_SQL,Value=false \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=LOG_LEVEL,Value=INFO \
+  Namespace=aws:elasticbeanstalk:application:environment,OptionName=SPRING_LOG_LEVEL,Value=INFO
 ```
 
-### **Local Development (.env file)**
-Create a `.env` file in the server directory:
+## 🔄 Runtime precedence used by this app
+
+The application resolves datasource configuration in this order:
+1. AWS Secrets Manager secret referenced by `AWS_SECRET_NAME`
+2. Explicit `SPRING_DATASOURCE_*` values
+3. `RDS_*` fallback values
+4. `DB_*` local fallback values
+5. Local defaults in `application.properties`
+
+## 🧪 Quick verification
+
 ```bash
-# .env file for local development
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=customerdb
-DB_USERNAME=customeruser
-DB_PASSWORD=customerpass
-SERVER_PORT=8080
-CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174
-JPA_DDL_AUTO=create-drop
-JPA_SHOW_SQL=true
-LOG_LEVEL=DEBUG
+curl http://localhost:5000/api/health
+curl http://localhost:5000/api/customers
 ```
 
-### **Docker Environment**
-```dockerfile
-# Dockerfile environment variables
-ENV RDS_HOSTNAME=your-rds-endpoint.amazonaws.com
-ENV RDS_PORT=5432
-ENV RDS_DB_NAME=customerdb
-ENV SPRING_PROFILES_ACTIVE=production
-ENV SERVER_PORT=5000
-```
+## 🔒 Security best practices
 
-## 🔄 **Environment Variable Precedence**
-
-Spring Boot resolves environment variables in this order:
-1. **System environment variables** (highest priority)
-2. **Java system properties** (-D flags)
-3. **Application properties files**
-4. **Default values** (lowest priority)
-
-Example resolution:
-```
-spring.datasource.url=jdbc:postgresql://${RDS_HOSTNAME:${DB_HOST:localhost}}:${RDS_PORT:${DB_PORT:5432}}/${RDS_DB_NAME:${DB_NAME:customerdb}}
-```
-
-This means:
-- Use `RDS_HOSTNAME` if available
-- Fall back to `DB_HOST` if `RDS_HOSTNAME` is not set
-- Fall back to `localhost` if neither is set
-
-## 🧪 **Testing Environment Variables**
-
-### **Verify Variables Are Set**
-```bash
-# Check environment variables
-echo $RDS_HOSTNAME
-echo $CORS_ALLOWED_ORIGINS
-
-# Test application with variables
-export RDS_HOSTNAME=your-endpoint.amazonaws.com
-export RDS_USERNAME=your-username
-export CORS_ALLOWED_ORIGINS=https://your-frontend.amplifyapp.com
-java -jar target/relational-data-access-complete-0.0.1-SNAPSHOT.jar
-```
-
-### **Health Check Endpoint**
-```bash
-# Test if variables are properly loaded
-curl http://localhost:8080/api/health
-
-# Check application properties endpoint (if management endpoints are enabled)
-curl http://localhost:8080/actuator/env
-```
-
-## 🔒 **Security Best Practices**
-
-1. **Never commit credentials** to version control
-2. **Use AWS Secrets Manager** for sensitive data in production
-3. **Rotate credentials regularly**
-4. **Use IAM roles** when possible instead of access keys
-5. **Limit CORS origins** to specific domains in production
-
-## 📝 **Environment Variable Validation**
-
-Add this to your application startup to validate required variables:
-```java
-@Component
-public class EnvironmentValidator {
-    
-    @Value("${RDS_HOSTNAME:}")
-    private String rdsHostname;
-    
-    @PostConstruct
-    public void validateEnvironment() {
-        if ("production".equals(activeProfile) && rdsHostname.isEmpty()) {
-            throw new IllegalStateException("RDS_HOSTNAME must be set in production");
-        }
-    }
-}
-```
+1. Never commit credentials to version control
+2. Prefer Secrets Manager in production
+3. Keep `AWS_SECRET_REQUIRED=true` in Elastic Beanstalk
+4. Limit `CORS_ALLOWED_ORIGINS` to known frontend domains
+5. Remove stale environment variables that can cause drift
